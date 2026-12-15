@@ -18,8 +18,14 @@
      const png = await s.screenshot({ path: 'shot.png' });
      const img = B.decodePNG(png);                 { width, height, data: RGBA bytes }
      const title = await s.evaluate(() => document.title);
+     await s.reload();                             loads it again, and waits as open does
      await s.close();                              closes the page, its browser, its profile
      await site.close();
+
+   open and reload wait for the background to begin (started, below), and a
+   screenshot for its canvas to have faded in (shown): main.js starts its
+   loop only once the renderer's shaders are built, and reveals the canvas
+   with its first frame.
 
    B.encodePNG(img) writes such an image back out as a PNG (a Buffer).
 
@@ -163,6 +169,47 @@ process.on('exit', () => {
   }
 });
 
+/* ---- the background's start ---------------------------------------------
+   main.js begins - asks for its first frame - once its renderer is built,
+   which a browser with KHR_parallel_shader_compile does aside, after the
+   page has loaded (render-webgl.js THE START; the real GPU's Chrome has
+   it, SwiftShader's does not and builds at load). The canvas, clear until
+   then, is revealed by the first frame drawn on it and fades in over 0.6s
+   (index.html).
+
+     started(page)   once it has begun: its first frame is on the canvas -
+                     or, on glkit's CLOCK, which runs no frame until the
+                     test steps one, asked for. A test that stepped or
+                     timed frames before would drive a loop that is not
+                     there yet.
+     shown(page)     once the canvas is not part-way through its fade, as a
+                     picture taken then would show the scene: faded in
+                     whole, or (on the CLOCK, with no frame stepped yet)
+                     still clear.
+
+   Both resolve at once where there is nothing to wait for: the still
+   picture stands in the canvas's place, the page has no background, or
+   its root is from before the start was put off and shows its canvas from
+   the first (SITE_ROOT=_baseline, an A/B copy). They ask the page every
+   POLL_MS and give up after START_MS of asking, so the time a page takes
+   to answer is not counted: 120 frames stepped on the CLOCK are 40-50s of
+   SwiftShader's drawing, queued behind which the page answers nothing,
+   and a wait on the wall clock (waitForFunction's 30s) took that for a
+   canvas that never faded in (check-webgl-terrain's ring test, one run in
+   two). Nor do they wait on animation frames, which the CLOCK takes. */
+const CANVAS = test => '(() => { const c = document.getElementById("cosmos");'
+  + ' if (!c || !window.Bg || document.documentElement.dataset.bg === "static") return true;'
+  + ' const o = +getComputedStyle(c).opacity, clock = window.__clock; return ' + test + '; })()';
+const START_MS = 30000, POLL_MS = 25;
+async function until(page, test, what) {
+  for (let asked = 0; !(await page.evaluate(test)); asked += POLL_MS) {
+    if (asked >= START_MS) throw new Error('browser: ' + what + ', ' + START_MS / 1000 + 's of asking on');
+    await new Promise(r => setTimeout(r, POLL_MS));
+  }
+}
+const started = page => until(page, CANVAS('o > 0 || !!(clock && clock.pending())'), 'the background has not begun (no frame drawn or asked for)');
+const shown = page => until(page, CANVAS('o >= 1 || (o === 0 && !!clock)'), 'the background\'s canvas has not faded in');
+
 const STUB_TYPES = { stylesheet: 'text/css', script: 'text/javascript', font: 'font/woff2', image: 'image/png' };
 async function openPage(browser, url, o, closeBrowser) {
   o = Object.assign({ width: 1440, height: 900, dpr: 1, waitUntil: 'load', timeout: 60000, thirdParty: 'stub', routes: null,
@@ -201,8 +248,13 @@ async function openPage(browser, url, o, closeBrowser) {
     });
   }
   await page.goto(url, { waitUntil: o.waitUntil, timeout: o.timeout });
+  await started(page);
   return {
     page, errors, messages,
+    async reload() {
+      await page.reload({ waitUntil: o.waitUntil, timeout: o.timeout });
+      await started(page);
+    },
     /* resolves after n animation frames in the page (rejects after ms) */
     frames(n, ms) {
       return withTimeout(page.evaluate(k => new Promise(res => {
@@ -214,6 +266,7 @@ async function openPage(browser, url, o, closeBrowser) {
     evaluate: (fn, ...args) => page.evaluate(fn, ...args),
     /* a PNG of the viewport, as a Buffer; opts as page.screenshot */
     async screenshot(opts) {
+      await shown(page);
       return Buffer.from(await page.screenshot(Object.assign({ type: 'png', captureBeyondViewport: false }, opts || {})));
     },
     async close() {
@@ -322,4 +375,4 @@ function changed(a, b, tol) {
   return n / (a.width * a.height);
 }
 
-module.exports = { ROOT, CHROME_ARGS, LAUNCH_TIMEOUT, chromePath, unavailable, serve, launch, open, decodePNG, encodePNG, offColour, changed };
+module.exports = { ROOT, CHROME_ARGS, LAUNCH_TIMEOUT, chromePath, unavailable, serve, launch, open, started, shown, decodePNG, encodePNG, offColour, changed };

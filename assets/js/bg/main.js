@@ -1,8 +1,10 @@
 /* The background's bootstrap and frame loop, and the only background script
-   that touches the page. It starts the WebGL renderer on #cosmos, keeps it
-   and the scene sized to the canvas's own box, forwards the pointer to the
-   scene, follows the motion setting, tells the renderer where the opaque
-   card is, and runs the requestAnimationFrame loop: each frame the quality
+   that touches the page. It starts the WebGL renderer on #cosmos and,
+   once that is built, the requestAnimationFrame loop (begin); it reveals
+   the canvas with its first frame, keeps it and the scene sized to the
+   canvas's own box, forwards the pointer to the scene, follows the motion
+   setting and tells the renderer where the opaque card is. Each frame the
+   quality
    governor (governor.js) says whether to draw it and at what resolution,
    the scene moves on (scene.js, Bg.advance) - or holds where it stands
    while the motion is paused (Bg.hold) - and the renderer draws it.
@@ -17,8 +19,8 @@
    synchronous <script src> tags at the end of <body>. It looks #cosmos up
    the moment it runs, so the canvas element must already exist: keep the
    tags after the canvas, not async in <head>. _tools/harness.js runs them
-   all in node for every check, swapping only this file's last statement
-   (the loop starter) for a probe. */
+   all in node for every check, swapping only this file's loop starter (in
+   begin, at the foot) for a probe. */
 (function () {
   const Bg = window.Bg;
   const canvas = document.getElementById('cosmos');
@@ -38,11 +40,14 @@
      It builds its scenery for a new size at once, but no more than once
      every REBUILD_MS while a window is dragged, fitting the meshes it has
      to the sizes in between, and asks for the frame that builds the last
-     one through onSettle: a paused page has none coming. */
-  const renderer = Bg.renderers.webgl ? Bg.renderers.webgl(canvas, { onSettle: wake }) : null;
+     one through onSettle: a paused page has none coming. Where the browser
+     can build its shaders without holding the page, it comes back before
+     they are built and says through onReady when they are (begin). */
+  const renderer = Bg.renderers.webgl ? Bg.renderers.webgl(canvas, { onSettle: wake, onReady: begin }) : null;
   /* the frame asked for; a still frame due (wake); the performance pause's
-     next try and whether one is running (retryLater) */
-  let rafId = 0, stillDue = true, retryTimer = 0, retrying = false;
+     next try and whether one is running (retryLater); and not begun yet:
+     the renderer is still being built, and nothing asks for a frame */
+  let rafId = 0, stillDue = true, retryTimer = 0, retrying = false, starting = true;
   if (!renderer) { goStatic(); return; }
 
   /* The quality governor (governor.js), and its override for QA: ?bgq=<n>
@@ -339,10 +344,18 @@
      over (its cadence) does nothing at all: the scene's clock moves on by
      dt, so the next one drawn is where it should be. */
   let failures = 0, reported = false;
+  /* The canvas starts clear (index.html: opacity 0) and is revealed by the
+     first frame drawn on it, fading in over 0.6s: the scene used to appear
+     all at once, some time after the page's text. Not before that frame: a
+     WebGL canvas with nothing drawn on it yet is opaque black. */
+  let revealed = false;
+  function reveal() { if (!revealed) { revealed = true; canvas.style.opacity = '1'; } }
   /* wake: a frame, which paints the still frame if the motion is paused;
-     arm: a frame, nothing more (the performance pause's tries) */
+     arm: a frame, nothing more (the performance pause's tries). Neither
+     before the loop has begun: begin asks for the first frame, and a still
+     frame due by then is painted in it. */
   function wake() { stillDue = true; arm(); }
-  function arm() { if (!rafId && !showingStill) rafId = window.requestAnimationFrame(tick); }
+  function arm() { if (!rafId && !showingStill && !starting) rafId = window.requestAnimationFrame(tick); }
   function tick(now) {
     rafId = 0;
     if (showingStill) return;
@@ -362,6 +375,7 @@
           applyRes(false);
           renderer.occlude();
           renderer.draw(Bg.hold(), true);
+          reveal();
         }
         if (a === gov.RESUME) resumeForPerformance();
         else if (a === gov.DONE) {
@@ -374,6 +388,7 @@
         applyRes(false);
         occlusion(now);
         renderer.draw(Bg.advance(now), false);
+        reveal();
         if (gov.takePause()) pauseForPerformance();
       }
       failures = 0;
@@ -391,8 +406,18 @@
       if (paused && failures < 3) wake();
     }
   }
-  /* The loop starter: the first frame, still or moving as the page loads.
-     _tools/harness.js finds this exact line (its START) and puts its probe
-     here; if you change the line, change START too. */
-  rafId = requestAnimationFrame(tick);
+  /* The beginning: the first frame asked for, still or moving as the page
+     loads, once the renderer is built. That is at once where it was built
+     before it came back (a browser that cannot build shaders aside, or a
+     tool's WebGL); else when it says so (onReady), about 0.2s later on a
+     first visit, the page never held meanwhile (render-webgl.js THE
+     START). A renderer that could not be built gets the still picture.
+     _tools/harness.js finds the loop starter's line (its START) and puts
+     its probe there; if you change that line, change START too. */
+  function begin() {
+    starting = false;
+    if (!renderer.alive()) { goStatic(); return; }
+    rafId = requestAnimationFrame(tick);
+  }
+  if (renderer.alive()) begin();
 })();

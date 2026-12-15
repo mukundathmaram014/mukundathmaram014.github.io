@@ -120,9 +120,15 @@ async function openPage(browser, url, o) {
     else req.continue();
   });
   await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+  /* as browser.js's open: the background begun (with scripting, that is) */
+  if (o.javaScript) await B.started(page);
   return {
     page, errors,
     evaluate: (fn, ...args) => page.evaluate(fn, ...args),
+    async reload() {
+      await page.reload({ waitUntil: 'load', timeout: 60000 });
+      if (o.javaScript) await B.started(page);
+    },
     async close() { try { await page.close(); } catch (e) { /* already gone */ } }
   };
 }

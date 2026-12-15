@@ -367,7 +367,7 @@ async function main() {
         }]];
       let fresh = true;
       for (const [label, set] of states) {
-        if (!fresh) { await s.page.reload({ waitUntil: 'load' }); await s.frames(3); }
+        if (!fresh) { await s.reload(); await s.frames(3); }
         fresh = false;
         await K.hideCard(s);
         await s.evaluate(set);

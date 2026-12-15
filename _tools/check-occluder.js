@@ -165,6 +165,7 @@ async function gpuTiming() {
     await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1.5 });
     await page.evaluateOnNewDocument(K.CLOCK);
     await page.goto(site.url + 'index.html', { waitUntil: 'load' });
+    await B.started(page);   /* this GPU builds its shaders aside: no loop to step before */
     await page.evaluate(() => window.__clock.step(30, 16.7));
     const got = await page.evaluate(() => {
       const Bg = window.Bg, c = document.createElement('canvas'), r = Bg.renderers.webgl(c), gl = c.getContext('webgl2'), ONE = new Uint8Array(4);

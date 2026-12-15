@@ -94,7 +94,7 @@ async function main() {
       await s.page.click('#motion');
       await s.frames(2);
       await expect(s, 'clicked', { motion: 'paused', pressed: 'true', stored: 'paused' }, false);
-      await s.page.reload({ waitUntil: 'load' });
+      await s.reload();
       await s.frames(3);
       await expect(s, 'reloaded', { motion: 'paused', shown: true, pressed: 'true', stored: 'paused' }, false);
       await s.page.click('#motion');
@@ -151,7 +151,7 @@ async function main() {
     try {
       await s.evaluate(() => localStorage.clear());
       await media(s, true);
-      await s.page.reload({ waitUntil: 'load' });
+      await s.reload();
       await s.frames(3);
       await expect(s, 'reduced motion at load', { motion: 'paused', pressed: 'true', stored: null }, false);
       await media(s, false);
@@ -162,7 +162,7 @@ async function main() {
       await expect(s, 'reduced motion turned on', { motion: 'paused', pressed: 'true', stored: null }, false);
       /* a saved choice outranks it */
       await s.evaluate(() => localStorage.setItem('bg-motion', 'running'));
-      await s.page.reload({ waitUntil: 'load' });
+      await s.reload();
       await s.frames(3);
       await expect(s, 'saved running under reduced motion', { motion: 'running', pressed: 'false' }, true);
       await media(s, false);
@@ -198,7 +198,7 @@ async function main() {
     s = await b.open(site.url + 'index.html?bgq=0', { width: 900, height: 640 });
     try {
       await s.page.setJavaScriptEnabled(false);
-      await s.page.reload({ waitUntil: 'load' });
+      await s.reload();
       const shown = await s.evaluate(() => { const m = document.getElementById('motion'); return !!m && m.getClientRects().length > 0; });
       if (shown) fail('without JS the toggle is shown, and would do nothing');
     } finally { await s.close(); }

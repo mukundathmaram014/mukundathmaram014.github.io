@@ -1178,7 +1178,8 @@ async function browser() {
       if (z.ev.filter(e => /"reason":"performance"/.test(e)).length !== 1) fail('browser, played again: it paused itself again (' + JSON.stringify(z.ev) + ')');
       if (z.res !== 0.75 || z.w !== Math.round(z.bw * Math.min(z.dpr, 2))) fail('browser, played again: res ' + z.res + ' on a ' + z.w + ' px canvas for a ' + z.bw + ' px box (need the lowest level, 0.75, on level 0\'s canvas)');
       if (z.motion !== 'running' || z.pressed !== 'false') fail('browser, played again: ' + JSON.stringify({ motion: z.motion, pressed: z.pressed }));
-      for (const m of s.messages) fail('browser, ?bgq=pause: console ' + m.type + ': ' + m.text);
+      /* a screenshot's readback makes SwiftShader say it stalled: the test's own doing */
+      for (const m of s.messages) if (!/GPU stall due to ReadPixels/.test(m.text)) fail('browser, ?bgq=pause: console ' + m.type + ': ' + m.text);
       for (const e of s.errors) fail('browser, ?bgq=pause: ' + e.type + ': ' + e.text);
       notes.push('browser: ?bgq=pause pauses at load (reason performance, nothing saved, the button pressed, the background still); played, '
                  + (100 * mv).toFixed(1) + '% moving in 1.5s at res ' + z.res + ' on a ' + z.w + ' px canvas, no second pause');

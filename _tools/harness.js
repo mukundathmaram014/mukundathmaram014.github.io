@@ -111,6 +111,20 @@
                       as Chromium does, so the renderer shows a level's
                       corner of the canvas with it (render-webgl.js THE
                       LEVELS); default: no window.CSS, and a CSS transform
+     parallel         ms: the WebGL stub has KHR_parallel_shader_compile,
+                      and a program is done that long after its link, on
+                      this clock; the renderer then starts without waiting
+                      for its programs and main.js begins its loop only
+                      once they are built (render-webgl.js THE START).
+                      sim.gl.held counts the questions asked of a context
+                      whose programs were still building, each of which
+                      would hold a real page. Use starter: 'keep'. The
+                      probe is then not there at load: until main.js
+                      begins, sim.P is the top-level one, as with no WebGL
+                      (sim.early). Default: no such extension, and
+                      everything is built before the factory returns.
+     badProgram       n: the n-th program the page makes (from 0) does not
+                      link
 */
 const fs = require('fs');
 const path = require('path');
@@ -543,9 +557,10 @@ function glBad(a) {
   if (ArrayBuffer.isView(a) && !(a instanceof Uint8Array)) { for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return true; }
   return false;
 }
+const COMPLETION_STATUS_KHR = 37297;
 function makeGL(S, canvas, kind) {
   const gl = Object.assign({ canvas }, GL_ENUMS);
-  const G = { kind, lost: false, ids: 0, programs: [], buffers: new Map(), bound: null, current: null, draws: 0, calls: 0,
+  const G = { kind, lost: false, ids: 0, programs: [], buffers: new Map(), bound: null, current: null, draws: 0, calls: 0, held: 0,
               caps: new Set(), depthMask: true, colorMask: [true, true, true, true], depthFunc: GL_ENUMS.LESS,
               blend: [GL_ENUMS.ONE, GL_ENUMS.ZERO], viewport: [0, 0, 0, 0], framebuffer: null };
   const stateOf = () => 'caps ' + [...G.caps].sort((a, b) => a - b).join(',') + ' depthMask ' + G.depthMask + ' colorMask ' + G.colorMask.join(',')
@@ -570,6 +585,7 @@ function makeGL(S, canvas, kind) {
       else if (name === 'linkProgram') {
         const of = t => (a[0].shaders.find(s => s.type === t) || { src: '' }).src;
         a[0].vs = of(GL_ENUMS.VERTEX_SHADER); a[0].fs = of(GL_ENUMS.FRAGMENT_SHADER);
+        a[0].doneAt = S.NOW + (S.parallel || 0);
       } else if (name === 'useProgram') G.current = a[0] || null;
       else if (name === 'bindBuffer') G.bound = a[1] || null;
       else if (name === 'enable') G.caps.add(a[0]);
@@ -597,25 +613,37 @@ function makeGL(S, canvas, kind) {
       return h;
     };
   }
+  /* a question the driver answers only once every program it is building
+     is done: on a real page it holds the main thread until then (opts.parallel) */
+  const asked = () => { if (G.programs.some(p => p.doneAt > S.NOW)) G.held++; };
   gl.getUniformLocation = (p, name) => {
     if (G.lost || !p) return null;
+    asked();
     call('getUniformLocation', [p, name]);
     return { __gl: 'uniform', id: p.id, name };
   };
   gl.getAttribLocation = () => (G.lost ? -1 : 0);
-  gl.getShaderParameter = () => !G.lost;
-  gl.getProgramParameter = () => !G.lost;
+  gl.getShaderParameter = () => { asked(); return !G.lost; };
+  gl.getProgramParameter = (p, what) => {
+    if (G.lost || !p) return false;
+    if (what === COMPLETION_STATUS_KHR) return !(p.doneAt > S.NOW);
+    asked();
+    return G.programs.indexOf(p) !== S.badProgram;
+  };
   gl.getShaderInfoLog = () => 'ok';
   gl.getProgramInfoLog = () => 'ok';
-  gl.getError = () => (G.lost ? GL_ENUMS.CONTEXT_LOST_WEBGL : GL_ENUMS.NO_ERROR);
+  gl.getError = () => { asked(); return G.lost ? GL_ENUMS.CONTEXT_LOST_WEBGL : GL_ENUMS.NO_ERROR; };
   gl.isContextLost = () => G.lost;
   gl.checkFramebufferStatus = () => (G.lost ? 0 : GL_ENUMS.FRAMEBUFFER_COMPLETE);
   gl.getParameter = p => (p === GL_ENUMS.MAX_TEXTURE_SIZE ? 16384 : p === GL_ENUMS.MAX_VIEWPORT_DIMS ? new Int32Array([16384, 16384]) : null);
   gl.getContextAttributes = () => (G.lost ? null : Object.assign({}, G.attrs));
-  gl.getSupportedExtensions = () => (G.lost ? null : (kind === 'webgl' ? ['OES_standard_derivatives'] : []).concat(['WEBGL_lose_context']));
+  gl.getSupportedExtensions = () => (G.lost ? null : (kind === 'webgl' ? ['OES_standard_derivatives'] : [])
+                                     .concat(S.parallel === undefined ? [] : ['KHR_parallel_shader_compile'], ['WEBGL_lose_context']));
   const loseExt = { loseContext: () => S.loseContext(), restoreContext: () => S.restoreContext() };
+  const parallelExt = { COMPLETION_STATUS_KHR };
   gl.getExtension = name => (G.lost ? null : name === 'WEBGL_lose_context' ? loseExt
-                             : name === 'OES_standard_derivatives' && kind === 'webgl' ? {} : null);
+                             : name === 'OES_standard_derivatives' && kind === 'webgl' ? {}
+                             : name === 'KHR_parallel_shader_compile' && S.parallel !== undefined ? parallelExt : null);
   Object.defineProperty(gl, 'drawingBufferWidth', { get: () => canvas.width });
   Object.defineProperty(gl, 'drawingBufferHeight', { get: () => canvas.height });
   return { gl, G };
@@ -731,7 +759,7 @@ function load(opts) {
 
   const S = { NOW: opts.now, frame: 0, problems: [], recordFn: null, m: [1, 0, 0, 1, 0, 0],
               strict: opts.strict, W: opts.W, H: opts.H, dpr: opts.dpr, reduced: !!opts.reduced,
-              box: opts.box ? opts.box.slice() : null };
+              box: opts.box ? opts.box.slice() : null, parallel: opts.parallel, badProgram: opts.badProgram };
   /* the canvas's own box: the viewport unless set apart (a scrollbar) */
   const boxW = () => (S.box ? S.box[0] : S.W), boxH = () => (S.box ? S.box[1] : S.H);
   const sim = { ops: null, problems: S.problems, uncaught: [], file, files: files.map(f => f.file) };
@@ -940,12 +968,11 @@ function load(opts) {
      tools one at the top level instead, which reads Bg (main.js's own
      names are then undefined), and say so in sim.early */
   let early = false;
-  if (!win.__probe && opts.starter !== 'keep') {
+  if (!win.__probe && (opts.starter !== 'keep' || opts.parallel !== undefined)) {
     early = true;
     vm.runInContext(probe, context);
   }
-  const P = win.__probe;
-  if (!P) throw new Error('harness: probe was not installed (did the script return early?)');
+  if (!win.__probe) throw new Error('harness: probe was not installed (did the script return early?)');
 
   function hosts(target) {
     if (target === 'window' || target === win) return [win];
@@ -964,8 +991,10 @@ function load(opts) {
     frameIndex: { get: () => S.frame, enumerable: true },
     transform: { get: () => S.m.slice(), enumerable: true }
   });
+  /* the probe as it stands: main.js's own once it has begun (opts.parallel) */
+  Object.defineProperty(sim, 'P', { get: () => win.__probe, enumerable: true });
   Object.assign(sim, {
-    P, ctx, canvas, window: win, document: doc, html, body, context, mqls, early,
+    ctx, canvas, window: win, document: doc, html, body, context, mqls, early,
     setNow(v) { S.NOW = v; },
     /* dispatch along a bubbling path; the target defaults by event type */
     fire(type, props, target) {
@@ -1032,7 +1061,7 @@ function load(opts) {
         for (const cb of due) { try { cb(S.NOW); } catch (e) { sim.uncaught.push(e); } }
       } else {
         raf.clear();
-        P.tick(S.NOW);
+        sim.P.tick(S.NOW);
       }
       deliverResizes();
       S.frame++;

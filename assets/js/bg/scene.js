@@ -82,7 +82,25 @@
     CARD.left = left; CARD.right = right; CARD.top = top;
   }
 
-  const look = { x: 0, y: 0, tx: 0, ty: 0 };
+  /* The view. tx, ty is where the pointer is in the window, from -0.5 to
+     0.5 across it and down it; x, y is the view, which follows that and
+     which the projection reads (tiltY, shiftX: the horizon tilts and the
+     scene slides with it); vx, vy is its rate (/s).
+
+     It follows on a critically damped spring (LOOK_W, 1/s), like every
+     other follower here, so it starts from rest, never passes its target,
+     and is 90% of the way in 0.94s. It was a first-order ease of the same
+     0.94s (4% of the way a 16.7ms frame), whose speed is its distance to
+     go: wherever the target jumped - the pointer's first move of a visit,
+     its coming back into the window somewhere else - the whole scene set
+     off at full speed within one frame (65px/s on the near floor for a
+     jump 0.9 of the way across: 0.40px/frame^2 at 165Hz, 1.08 at 60Hz),
+     and trailed off for 1.9s. On the spring the same jump peaks at 41px/s
+     a quarter of a second on, its speed never changing by more than
+     0.016px/frame^2 at 165Hz (0.11 at 60Hz), and the view is within 1% in
+     1.6s. advance steps it. */
+  const look = { x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0 };
+  const LOOK_W = 4.14;
   /* The pointer, and the field it carries: a dent in the sheet (CUR, below),
      a push on the terrain (terrainDip, terrainShove, through the terrain's
      own copy of the field, TPUSH) and a pull on the bodies. WHERE the field
@@ -1077,9 +1095,11 @@
      too; check-terrain-jolt still holds the per-frame bound.)
      A copy that fades out to start again elsewhere fades on a quicker spring
      (TERR_W_FADE), still under both caps, and counts as gone once its push
-     moves nothing by TERR_SNAP_PX (0.02px: at 0.1 the snap onto its new dent was itself a 0.085px/frame^2 step, check-terrain-calm): a spring only nears zero, and waiting for
-     a strength of 1e-4, as the rate limit could, kept a pointer that jumped
-     from one face to another from moving the new one for 2.3s. */
+     moves nothing by TERR_SNAP_PX (0.02px: at 0.1 the snap onto its new
+     dent was itself a 0.085px/frame^2 step, check-terrain-calm): a spring
+     only nears zero, and waiting for a strength of 1e-4, as the rate limit
+     could, kept a pointer that jumped from one face to another from moving
+     the new one for 2.3s. */
   const TPUSH = [{ on: 0, sx: 0, sy: 0, von: 0, vsx: 0, vsy: 0 }, { on: 0, sx: 0, sy: 0, von: 0, vsx: 0, vsy: 0 }];
   const TERR_JOLT = 0.5, TERR_SNAP_PX = 0.02, TERR_W = 5, TERR_W_FADE = 10, TERR_ACC = 120;
   function terrainStep(dt) {
@@ -1188,9 +1208,19 @@
      the pointer; a jump further than BLOOM_R * S * 0.75 does not drag it
      across: the bloom fades where it is while the other one (there are
      two, BLOOM.s) comes in at the new place. bloomAt sums them, at most 1;
-     BLOOM.on is the larger. */
+     BLOOM.on is the larger.
+
+     And it ends. A spring only nears zero, so a bloom that is fading and
+     has nothing left to show - under BLOOM_GONE, where it moves no point
+     of the scenery by 0.02px - is off. Left to the spring it was still
+     "on" two minutes after the pointer had gone (8e-8 after 2s, 1e-227
+     after 60s), and for as long the forks were stepped, every tree posed
+     and its strokes uploaded again, 530 KB, in every frame: 0.75ms of
+     script a frame where an idle one takes 0.2 (Chrome, 165Hz). Now the
+     bloom is off 1.2s after the pointer leaves, and the trees are at rest,
+     nothing posed or uploaded, 0.8-1.7s later (check-bloom's "goes"). */
   const BLOOM_R = 140, BLOOM_W = 11, BLOOM_RATE = 5, BLOOM_ACC = 45, BLOOM_MOVE = 260, BLOOM_MACC = 900;
-  const BLOOM_VREST = 350, STILL_IN = 25, STILL_OUT = 4, BLOOM_PAD = 20;
+  const BLOOM_VREST = 350, STILL_IN = 25, STILL_OUT = 4, BLOOM_PAD = 20, BLOOM_GONE = 1e-4;
   const SHARD_TURN = 0.28, SHARD_SHRINK = 0.2, SHARD_DRIFT = 0.05, SHARD_PIN = 40, CLOUD_DRIFT = 0.1;
   const KEEP_R = 46, KEEP_MARGIN = 0.15, KEEP_SOFT = 0.3, FORK_MAX = 0.6, FORK_GROW = 0.5, FORK_LIMIT = 2.5, TRUNK_MAX = 0.6, ARM_MAX = 1.5;
   const bloomSlot = () => ({ on: 0, v: 0, x: 0, y: 0, vx: 0, vy: 0 });
@@ -1227,6 +1257,8 @@
       else if (b.on > 1) { b.on = 1; if (b.v > 0) b.v = 0; }
       rem -= k;
     }
+    /* fading, with nothing left to show: off (THE BLOOM, "And it ends") */
+    if (!(target > 0) && b.on < BLOOM_GONE) b.on = b.v = 0;
   }
   function bloomStep(dt) {
     const h = dt / 1000, R = BLOOM_R * S, px = ptr.x, py = ptr.y;
@@ -1592,9 +1624,7 @@
      and the marker, the orbit, the bodies' pull and roll, and the swell
      event. Returns the scene time to draw the sheet and the terrain at. */
   function advance(now) {
-    /* Frame-rate independent easing: a flat per-frame factor converges 2.4x
-       faster on a 144Hz screen than on 60Hz.
-       dt is clamped to 64ms HERE, once, and every integrator below relies on
+    /* dt is clamped to 64ms HERE, once, and every integrator below relies on
        it (README "The scene clock"): a long frame or a tab return must not reach
        a spring as one giant step. Keep this clamp. It is floored at 0 too: a
        timestamp older than the last one (seen after a bfcache restore) must
@@ -1615,9 +1645,19 @@
     else ptr.pvx = ptr.pvy = 0;
     ptr.lsx = ps.sx; ptr.lsy = ps.sy;
     simNow += dt;
-    const e = 1 - Math.pow(1 - 0.04, dt / 16.7);
-    look.x += (look.tx - look.x) * e;
-    look.y += (look.ty - look.y) * e;
+    /* The view's spring (look), stepped exactly: the closed form of a
+       critically damped spring whose target holds over the step, so it is
+       the same at every frame rate (a flat share of the way per frame
+       arrives 2.4x sooner at 144Hz than at 60Hz) and needs no substeps. */
+    {
+      const h = dt / 1000, fade = Math.exp(-LOOK_W * h);
+      const ox = look.x - look.tx, rx = (look.vx + LOOK_W * ox) * h;
+      look.x = look.tx + (ox + rx) * fade;
+      look.vx = (look.vx - LOOK_W * rx) * fade;
+      const oy = look.y - look.ty, ry = (look.vy + LOOK_W * oy) * h;
+      look.y = look.ty + (oy + ry) * fade;
+      look.vy = (look.vy - LOOK_W * ry) * fade;
+    }
 
     /* The field follower, in fixed substeps: one big step at a low frame
        rate, or after a stall, makes a spring overshoot or blow up. The
@@ -1875,7 +1915,7 @@
      _tools/check-robustness.js puts a NaN into every numeric field of every
      one of them, one at a time, and fails if one survives a frame. */
   function sane() {
-    if (!Number.isFinite(look.x + look.y + look.tx + look.ty)) { look.x = look.y = look.tx = look.ty = 0; }
+    if (!Number.isFinite(look.x + look.y + look.tx + look.ty + look.vx + look.vy)) { look.x = look.y = look.tx = look.ty = look.vx = look.vy = 0; }
     if (!Number.isFinite(ptr.x + ptr.y + ptr.vx + ptr.vy + ptr.tx + ptr.ty + ptr.k + ptr.want + ptr.env + ptr.hop)) {
       if (!(Number.isFinite(ptr.tx) && Number.isFinite(ptr.ty))) { ptr.tx = ptr.ty = 0; ptr.want = 0; }
       ptr.x = ptr.tx; ptr.y = ptr.ty; ptr.vx = ptr.vy = 0;
@@ -1899,16 +1939,21 @@
       const p = TPUSH[i];
       if (!Number.isFinite(p.on + p.sx + p.sy + p.von + p.vsx + p.vsy)) { p.on = 0; p.sx = ptr.x; p.sy = ptr.y; p.von = p.vsx = p.vsy = 0; }
     }
-    for (let i = 0; i < 2; i++) { const b = BLOOM.s[i]; if (!Number.isFinite(b.on + b.v + b.x + b.y + b.vx + b.vy)) { b.on = b.v = b.vx = b.vy = 0; b.x = ptr.x; b.y = ptr.y; } }
+    for (let i = 0; i < 2; i++) {
+      const b = BLOOM.s[i];
+      if (!Number.isFinite(b.on + b.v + b.x + b.y + b.vx + b.vy)) { b.on = b.v = b.vx = b.vy = 0; b.x = ptr.x; b.y = ptr.y; }
+    }
     if (!Number.isFinite(BLOOM.on + BLOOM.still)) BLOOM.on = BLOOM.still = 0;
     for (let n = 0; n < FORK.obj.length; n++) {
       const o = FORK.obj[n];
       for (let i = 0; i < o.m; i++) if (!Number.isFinite(o.off[i] + o.vel[i])) { o.off[i] = o.vel[i] = 0; }
     }
-    if (!Number.isFinite(ptr.lsx + ptr.lsy + ptr.pvx + ptr.pvy)) { ptr.lsx = Number.isFinite(ps.sx) ? ps.sx : ptr.x; ptr.lsy = Number.isFinite(ps.sy) ? ps.sy : ptr.y; ptr.pvx = ptr.pvy = 0; }
-    if (BLOOM.cur !== 0 && BLOOM.cur !== 1) BLOOM.cur = 0;
-    {
+    if (!Number.isFinite(ptr.lsx + ptr.lsy + ptr.pvx + ptr.pvy)) {
+      ptr.lsx = Number.isFinite(ps.sx) ? ps.sx : ptr.x;
+      ptr.lsy = Number.isFinite(ps.sy) ? ps.sy : ptr.y;
+      ptr.pvx = ptr.pvy = 0;
     }
+    if (BLOOM.cur !== 0 && BLOOM.cur !== 1) BLOOM.cur = 0;
     if (!Number.isFinite(simNow)) simNow = 0;
     /* The swell event, as it loaded: prepEvent, which runs next, derives it
        from the clock again in this same frame. Not only while one runs -
@@ -1925,10 +1970,11 @@
     }
   }
   /* After a frame threw (main.js): every motion state back to rest, keeping
-     only the pointer, the eased look and the scene time. The field fades
-     back in under the pointer, the bodies return to their orbit, and the
-     next frame is one ordinary step. */
+     only the pointer, the view where it stands and the scene time. The
+     field fades back in under the pointer, the bodies return to their
+     orbit, and the next frame is one ordinary step. */
   function recover() {
+    look.vx = look.vy = 0;
     ptr.x = ptr.tx; ptr.y = ptr.ty; ptr.vx = ptr.vy = 0;
     ptr.env = ptr.hop = 0; ptr.back = false;
     mk.x = ptr.tx; mk.y = ptr.ty;

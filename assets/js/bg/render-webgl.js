@@ -42,6 +42,12 @@
    frame, so a frame that stopped halfway leaves nothing behind. occlude
    says where the opaque card is (no arguments: nowhere), and alive whether
    the context is there and built.
+   opts.onReady, if given, lets the factory come back before its programs
+   are built, where the browser can build them without holding the page
+   (THE START): alive() is false until they are, and onReady() is called
+   once, when they are - or when they cannot be, the reason warned and
+   alive() still false. Where everything is built before it returns, as it
+   is without onReady, alive() is true at once and onReady is never called.
 
    Sizes come from the scene, which scales the scenery with the window
    (Bg.S; scene.js, rescale): the bodies' size (bodiesAt), the trees' and
@@ -271,6 +277,32 @@
    level 0 1.45 ms of GPU a frame, 0.75 that way 1.79 ms, the canvas at
    0.75 0.62 ms). _tools/check-governor.js holds every change of level in
    headless Chrome under 2x the frames around it.
+
+   THE START. The shaders are the slow part of starting. The driver
+   compiles a program when it is linked (Direct3D, through ANGLE: the
+   floor's takes 180 ms on the owner's Intel Arc, the massifs' 140), and a
+   question about a program - did it link, where is this uniform - waits
+   for that. Each was asked as soon as it was made, so the eight were
+   built one after another and the page waited for the sum: 430-500 ms on
+   a first visit, the main thread held 490-660 ms in all with the text
+   already showing and nothing answering a click, and then the scene
+   appeared all at once (15-23 ms of waiting on a later visit, which the
+   browser's shader cache answers). Now every program is issued before
+   any is asked (issue, linked): the driver builds them side by side, and
+   the wait is the longest of them, 170 ms. And with opts.onReady, where
+   the browser can say that a program is done without waiting for it
+   (KHR_parallel_shader_compile, as Chromium has), the factory returns at
+   once and looks every POLL_MS (poll, 0.4 ms a look) until all of them
+   are, then finishes and calls onReady. The page does not wait on the
+   driver at all (the load's one long task is 170-220 ms, the context and
+   its drawing buffer being made; none on a later visit), and main.js
+   starts its loop then, the first frame 0.2 s after the page is ready
+   and the canvas fading in with it (index.html). A context lost
+   meanwhile is the lost context's case (LIFECYCLE): its return builds
+   everything, and answers. And a driver that has not said so after
+   POLL_MAX looks (10 s) is asked the waiting way after all: it may never
+   say, and the page must not be left with no background and no still
+   picture either.
 
    LIFECYCLE. 'webgl2' first, then 'webgl'; the shaders are GLSL ES 1.00 and
    compile as such under WebGL 1 (with OES_standard_derivatives, for the
@@ -2430,6 +2462,10 @@
      (the renderer's scenery): a window being dragged is built for at most
      every REBUILD_MS, its meshes fitted to the sizes in between */
   const REBUILD_MS = 100;
+  /* how often (ms) a renderer that starts without holding the page looks
+     whether its programs are built, and how many times before it asks the
+     waiting way after all (THE START) */
+  const POLL_MS = 8, POLL_MAX = 1250;
   /* device px a level below level 0 draws past its corner of the canvas
      (THE LEVELS): the compositor's bilinear filtering reads one */
   const LEVEL_MARGIN = 2;
@@ -2437,6 +2473,7 @@
   /* ---- the renderer ------------------------------------------------------ */
   Bg.renderers.webgl = function (canvas, opts) {
     const onSettle = opts && typeof opts.onSettle === 'function' ? opts.onSettle : null;
+    const onReady = opts && typeof opts.onReady === 'function' ? opts.onReady : null;
     let gl = null, gl2 = true;
     try {
       gl = canvas.getContext('webgl2', ATTRS);
@@ -2470,34 +2507,43 @@
     let massifBuf = null, strokeBuf = null, cloudBuf = null, massifCount = 0, strokeCount = 0, cloudCount = 0,
         sceneryW = 0, sceneryH = 0, sceneryS = 0, scenerySW = 0, rebuildTimer = 0;
 
-    function compile(type, src) {
-      const vertex = type === gl.VERTEX_SHADER;
+    /* A program is made in two steps (THE START): issue hands its shaders
+       and its link to the driver and asks nothing, so it holds nothing up;
+       linked asks, which waits for the driver to be done with it, and
+       answers the program with its uniforms by name. A link that fails
+       says so for a shader that did not compile too, so the shaders are
+       asked only then; they are let go once the program stands. */
+    function shader(type, src) {
       const sh = gl.createShader(type);
-      gl.shaderSource(sh, (vertex ? (gl2 ? VS3 : VS1) : (gl2 ? FS3 : FS1)) + src);
+      gl.shaderSource(sh, (type === gl.VERTEX_SHADER ? (gl2 ? VS3 : VS1) : (gl2 ? FS3 : FS1)) + src);
       gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        throw new Error((vertex ? 'a vertex' : 'a fragment') + ' shader did not compile: '
-                        + String(gl.getShaderInfoLog(sh) || 'no log').trim().split('\n')[0]);
-      }
       return sh;
     }
-    /* a linked program and its uniforms, by name */
-    function program(vsSrc, fsSrc, names) {
-      const vs = compile(gl.VERTEX_SHADER, vsSrc), fs = compile(gl.FRAGMENT_SHADER, fsSrc);
-      const p = gl.createProgram();
-      gl.attachShader(p, vs);
-      gl.attachShader(p, fs);
-      ATTRIBS.forEach((a, i) => gl.bindAttribLocation(p, i, a));
-      gl.linkProgram(p);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-        throw new Error('a program did not link: ' + String(gl.getProgramInfoLog(p) || 'no log').trim().split('\n')[0]);
-      }
-      const u = {};
-      for (const n of names) u[n] = gl.getUniformLocation(p, n);
-      return { p, u };
+    function issue(vsSrc, fsSrc, names) {
+      const pg = { p: gl.createProgram(), u: {}, names, vs: shader(gl.VERTEX_SHADER, vsSrc), fs: shader(gl.FRAGMENT_SHADER, fsSrc) };
+      gl.attachShader(pg.p, pg.vs);
+      gl.attachShader(pg.p, pg.fs);
+      ATTRIBS.forEach((a, i) => gl.bindAttribLocation(pg.p, i, a));
+      gl.linkProgram(pg.p);
+      return pg;
     }
+    const firstLine = log => String(log || 'no log').trim().split('\n')[0];
+    function linked(pg) {
+      if (!gl.getProgramParameter(pg.p, gl.LINK_STATUS)) {
+        for (const sh of [pg.vs, pg.fs]) {
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+            throw new Error((sh === pg.vs ? 'a vertex' : 'a fragment') + ' shader did not compile: ' + firstLine(gl.getShaderInfoLog(sh)));
+          }
+        }
+        throw new Error('a program did not link: ' + firstLine(gl.getProgramInfoLog(pg.p)));
+      }
+      gl.deleteShader(pg.vs);
+      gl.deleteShader(pg.fs);
+      for (const n of pg.names) pg.u[n] = gl.getUniformLocation(pg.p, n);
+      return pg;
+    }
+    /* both steps at once (the probes' programs) */
+    const program = (vsSrc, fsSrc, names) => linked(issue(vsSrc, fsSrc, names));
     function buffer(data) {
       const b = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
@@ -2509,52 +2555,80 @@
        (MASSIF_F, STROKE_F, CLOUD_F), and the probes' index comes after them */
     const ATTRIBS = ['aPos', 'aObj', 'aEdgeA', 'aEdgeB', 'aInk', 'aEnd', 'aCen', 'aIdx'];
     const STAND_U = WAVE_U.concat(['uBox', 'uPx', 'uPush', 'uS', 'uFit', 'uBloom']);
-    /* Everything the GPU holds, from nothing: at the start and again after
-       a context loss. Null when it worked, else why not. */
-    function build() {
+    /* Everything the GPU holds, from nothing, at the start and again after
+       a context loss, in two steps that each throw the reason they cannot
+       go on. start issues the eight programs and uploads the buffers that
+       no size changes, asking the driver nothing; finish asks for the
+       programs - built by then, or it waits for them - and for any error. */
+    function start() {
       ready = false;
       probe = depthProbe = layer = ids = spots = null;
-      try {
-        if (gl.isContextLost()) throw new Error('the context is lost');
-        if (!gl2 && !gl.getExtension('OES_standard_derivatives')) throw new Error('no OES_standard_derivatives');
-        sheet = program(SHEET_VS, SHEET_FS, WAVE_U.concat(['uBox', 'uPx']));
-        sun = program(DISC_VS, SUN_FS, ['uBox', 'uDisc', 'uPx']);
-        ring = program(DISC_VS, RING_FS, ['uBox', 'uDisc', 'uPx', 'uK']);
-        bodies = program(BODY_VS, BODY_FS, ['uBox', 'uBody', 'uPx']);
-        massifs = program(MASSIF_VS, MASSIF_FS, STAND_U);
-        strokes = program(STROKE_VS, STROKE_FS, STAND_U);
-        clouds = program(CLOUD_VS, CLOUD_FS, ['uBox', 'uPx', 'uSky', 'uFit', 'uS', 'uBloom', 'uPush']);
-        occluder = program(OCC_VS, OCC_FS, ['uBox', 'uRect']);
-        sceneryW = sceneryH = sceneryS = scenerySW = 0;
-        massifBuf = strokeBuf = cloudBuf = null;
-        clearTimeout(rebuildTimer);
-        rebuildTimer = 0;
-        squareBuf = buffer(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
-        bodyBuf = buffer(bodySquares());
-        const mesh = sheetMesh();
-        meshBuf = buffer(mesh);
-        meshCount = mesh.length / 2;
-        const e = gl.getError();
-        if (e && !gl.isContextLost()) throw new Error('GL error 0x' + e.toString(16) + ' while building');
-      } catch (err) {
-        return err.message;
-      }
-      ready = true;
-      return null;
+      if (gl.isContextLost()) throw new Error('the context is lost');
+      if (!gl2 && !gl.getExtension('OES_standard_derivatives')) throw new Error('no OES_standard_derivatives');
+      sheet = issue(SHEET_VS, SHEET_FS, WAVE_U.concat(['uBox', 'uPx']));
+      sun = issue(DISC_VS, SUN_FS, ['uBox', 'uDisc', 'uPx']);
+      ring = issue(DISC_VS, RING_FS, ['uBox', 'uDisc', 'uPx', 'uK']);
+      bodies = issue(BODY_VS, BODY_FS, ['uBox', 'uBody', 'uPx']);
+      massifs = issue(MASSIF_VS, MASSIF_FS, STAND_U);
+      strokes = issue(STROKE_VS, STROKE_FS, STAND_U);
+      clouds = issue(CLOUD_VS, CLOUD_FS, ['uBox', 'uPx', 'uSky', 'uFit', 'uS', 'uBloom', 'uPush']);
+      occluder = issue(OCC_VS, OCC_FS, ['uBox', 'uRect']);
+      sceneryW = sceneryH = sceneryS = scenerySW = 0;
+      massifBuf = strokeBuf = cloudBuf = null;
+      clearTimeout(rebuildTimer);
+      rebuildTimer = 0;
+      squareBuf = buffer(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
+      bodyBuf = buffer(bodySquares());
+      const mesh = sheetMesh();
+      meshBuf = buffer(mesh);
+      meshCount = mesh.length / 2;
     }
-    const why = build();
-    if (why) {
-      console.warn('background: the WebGL renderer cannot run here (' + why + '); showing a still picture');
+    const programs = () => [sheet, sun, ring, bodies, massifs, strokes, clouds, occluder];
+    function finish() {
+      if (gl.isContextLost()) throw new Error('the context is lost');
+      programs().forEach(linked);
+      const e = gl.getError();
+      if (e && !gl.isContextLost()) throw new Error('GL error 0x' + e.toString(16) + ' while building');
+      ready = true;
+    }
+    const cannot = why => console.warn('background: the WebGL renderer cannot run here (' + why + '); showing a still picture');
+    /* THE START: with onReady, in a browser that says when a program is
+       done without waiting for it, the factory returns with its programs
+       still building and looks every POLL_MS until they all are; else it
+       finishes before it returns */
+    const parallel = onReady ? gl.getExtension('KHR_parallel_shader_compile') : null;
+    let waiting = false, pollTimer = 0, looks = 0;
+    function poll() {
+      pollTimer = 0;
+      /* lost meanwhile: the context's return builds everything, and answers */
+      if (!waiting || gl.isContextLost()) return;
+      if (++looks < POLL_MAX) {
+        for (const pg of programs()) {
+          if (!gl.getProgramParameter(pg.p, parallel.COMPLETION_STATUS_KHR)) { pollTimer = setTimeout(poll, POLL_MS); return; }
+        }
+      }
+      waiting = false;
+      try { finish(); } catch (err) { cannot(err.message); }
+      onReady();
+    }
+    try {
+      start();
+      if (parallel) { waiting = true; pollTimer = setTimeout(poll, 0); } else finish();
+    } catch (err) {
+      cannot(err.message);
       return null;
     }
     let restoreFailed = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ready = false; }, false);
     canvas.addEventListener('webglcontextrestored', () => {
-      const w = build();
-      if (w && !restoreFailed) {
+      let why = null;
+      try { start(); finish(); } catch (err) { why = err.message; }
+      if (why && !restoreFailed) {
         restoreFailed = true;
-        console.warn('background: the WebGL renderer could not be rebuilt after a context loss (' + w + '); showing a still picture');
+        console.warn('background: the WebGL renderer could not be rebuilt after a context loss (' + why + '); showing a still picture');
       }
+      /* a start the loss interrupted is answered now, built or not */
+      if (waiting) { waiting = false; clearTimeout(pollTimer); onReady(); }
     }, false);
 
     /* the contract's resize(W, H, res, top): the canvas at top (level 0's
@@ -2589,7 +2663,7 @@
         U_PHASE[i] = a - TAU * Math.floor(a / TAU);
       }
       U_EVT[0] = EVF.cx; U_EVT[1] = EVF.cd; U_EVT[2] = EVF.on ? EVF.sign * EVF.amp * EVF.env : 0;
-      U_DENT[0] = CUR.xw; U_DENT[1] = CUR.d; U_DENT[2] = CUR_DEPTH * sheetOn(CUR);   /* the floor's share, faded before the terrain (scene.js sheetOn) */
+      U_DENT[0] = CUR.xw; U_DENT[1] = CUR.d; U_DENT[2] = CUR_DEPTH * sheetOn(CUR);   /* a dent's strength on the floor (scene.js sheetOn) */
       U_DENT[3] = RIP.xw; U_DENT[4] = RIP.d; U_DENT[5] = CUR_DEPTH * sheetOn(RIP);
       for (let i = 0; i < NB; i++) { U_WELL[2 * i] = bodiesW[i].xw; U_WELL[2 * i + 1] = bodiesW[i].d; }
       U_VIEW[0] = Bg.W; U_VIEW[1] = Bg.H; U_VIEW[2] = horizonY(); U_VIEW[3] = look.x * LOOK_X;
@@ -2597,9 +2671,11 @@
         U_PUSH[3 * i] = TPUSH[i].sx; U_PUSH[3 * i + 1] = TPUSH[i].sy; U_PUSH[3 * i + 2] = TPUSH[i].on > 0 ? TPUSH[i].on : 0;
       }
       U_S[0] = Bg.S;
-      /* the trees posed for the bloom (THE FORKS), uploaded when they change */
+      /* the trees posed for the bloom (THE FORKS), uploaded while their
+         joints are turned, and once more, at rest, when the last has
+         come back */
       if (strokeBuf && strokeRest && poseStrokes(strokeRest, strokePosed, posed)) {
-        posed = BLOOM.on > 0;
+        posed = !FORK.idle;
         gl.bindBuffer(gl.ARRAY_BUFFER, strokeBuf);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, strokePosed);
       }

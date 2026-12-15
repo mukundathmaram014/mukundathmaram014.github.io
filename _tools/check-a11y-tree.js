@@ -100,7 +100,7 @@ async function main() {
     let s = await b.open(site.url + 'index.html?bgq=0', { width: 1280, height: 900 });
     try {
       await s.page.setJavaScriptEnabled(false);
-      await s.page.reload({ waitUntil: 'load' });
+      await s.reload();
       const dom = await s.evaluate(() => ({
         bar: document.querySelector('.tabs').getClientRects().length > 0,
         panels: Array.from(document.querySelectorAll('main .panel')).map(p => ({ id: p.id, shown: p.getClientRects().length > 0, role: p.getAttribute('role'), tabindex: p.getAttribute('tabindex') })),
@@ -125,7 +125,7 @@ async function main() {
     s = await b.open(site.url + 'blog/post-template.html', { width: 1280, height: 900 });
     try {
       await s.page.setJavaScriptEnabled(false);
-      await s.page.reload({ waitUntil: 'load' });
+      await s.reload();
       await noButtons(s, await snap(s), 'the template');
       for (const e of s.errors) fail('no JS, the template: ' + e.type + ': ' + e.text);
     } finally { await s.close(); }

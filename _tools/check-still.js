@@ -110,7 +110,8 @@ async function main() {
           if (dom.bg !== null) fails.push('with WebGL, data-bg is ' + JSON.stringify(dom.bg));
           if (dom.fetched.length) fails.push('with WebGL, the still picture was fetched anyway');
           if (dom.motion === 'none') fails.push('with WebGL, the motion toggle is hidden');
-          for (const m of s.messages) fails.push('with WebGL: console ' + m.type + ': ' + m.text);
+          /* a screenshot's readback makes SwiftShader say it stalled: the test's own doing */
+          for (const m of s.messages) if (!/GPU stall due to ReadPixels/.test(m.text)) fails.push('with WebGL: console ' + m.type + ': ' + m.text);
           continue;
         }
         await s.evaluate(() => { document.querySelector('.shell').style.visibility = 'hidden'; });

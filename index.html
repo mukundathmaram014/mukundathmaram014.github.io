@@ -29,9 +29,13 @@
   }
 </script>
 <link rel="stylesheet" href="assets/css/fonts.css?v=bc6ac8645f">
-<link rel="stylesheet" href="assets/css/site.css?v=ffcab39a31">
+<link rel="stylesheet" href="assets/css/site.css?v=98de881d28">
 <style>
-  #cosmos { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+  /* The background's canvas. It starts clear, the page grey showing, and
+     fades in with the first frame assets/js/bg/main.js draws on it (its
+     reveal sets the opacity): the scene used to appear all at once, some
+     time after the text. */
+  #cosmos { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
   /* The still picture, where the background cannot be drawn - no WebGL, or
      a lost context that never came back: assets/js/bg/main.js then sets
      data-bg="static" on <html>. It is the renderer's own frame of the scene
@@ -435,10 +439,10 @@
   </span>
 </footer>
 </div>
-<script src="assets/js/bg/scene.js?v=9179eb7155"></script>
+<script src="assets/js/bg/scene.js?v=0a3866c0e6"></script>
 <script src="assets/js/bg/governor.js?v=5410ed7c41"></script>
-<script src="assets/js/bg/render-webgl.js?v=20a50a113a"></script>
-<script src="assets/js/bg/main.js?v=e1408391ba"></script>
+<script src="assets/js/bg/render-webgl.js?v=b8f2dc55f1"></script>
+<script src="assets/js/bg/main.js?v=7182297f8d"></script>
 <script src="assets/js/site.js?v=5d0f2dffd3"></script>
 </body>
 </html>

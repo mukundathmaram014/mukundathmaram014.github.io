@@ -39,12 +39,18 @@
                 turned out of it;
      feet       every base corner and root on the floor without the dents,
                 however far the bloom is on (check-seat holds the same with
-                no bloom; this holds it with one).
+                no bloom; this holds it with one);
+     goes       a pointer that leaves a full bloom for the open floor: within
+                GONE ms the bloom is off, exactly, every tree is at rest,
+                and its strokes are uploaded no more. A spring only nears
+                zero: the bloom stayed "on" for minutes (1e-227 after 60s),
+                and every frame of them posed the trees and uploaded their
+                530 KB again.
 
    Limits scale with S. Honours SITE_ROOT; SKIPs a root with no bloom.
    Exit 1 on failure. */
 const H = require('./harness'), Twin = require('./scenery-twin');
-const DT = 1000 / 165, COME = 500, MOVES = 12, PASS = 0.1, SPEED = 480, CHANGE = 0.25, CLEAR = 0.2, SEAT = 1e-6;
+const DT = 1000 / 165, COME = 500, MOVES = 12, PASS = 0.1, SPEED = 480, CHANGE = 0.25, CLEAR = 0.2, SEAT = 1e-6, GONE = 5000;
 {
   const Bg = H.load({ W: 1440, H: 900, dpr: 1 }).window.Bg;
   if (!(Bg && Bg.BLOOM && Bg.bloomAt && Bg.renderers && Bg.renderers.webgl)) {
@@ -215,10 +221,33 @@ smooth('face to face', events((line, rest) => { rest(FACE[0], FACE[1], 1800); li
   if (!(worst <= SEAT)) fails.push('feet: a base or root stands ' + worst.toExponential(2) + 'px off the floor under a bloom (limit ' + SEAT + ')');
   notes.push(n + ' bases and roots under a bloom on the floor within ' + worst.toExponential(1) + 'px');
 }
+/* goes */
+{
+  let uploads = 0;
+  const sim = H.load({ W: 1440, H: 900, dpr: 1.5, now: 1000, search: '?bgq=0', record: r => { if (r.op === 'bufferSubData') uploads++; } });
+  const Bg = sim.window.Bg, frames = ms => Math.round(ms / DT);
+  sim.move(FACE[0], FACE[1]);
+  for (let f = 0; f < frames(2000); f++) sim.frame(DT);
+  const full = Bg.BLOOM.on, posed = uploads;
+  sim.move(1300, 720);
+  let off = null, rest = null, last = 0;
+  for (let f = 1; f <= frames(3 * GONE); f++) {
+    const n = uploads;
+    sim.frame(DT);
+    if (uploads > n) last = f * DT;
+    if (off === null && !(Bg.BLOOM.on > 0)) off = f * DT;
+    if (rest === null && Bg.FORK.idle) rest = f * DT;
+  }
+  if (!(full > 0.9 && posed > 100)) fails.push('goes: no full bloom to leave (' + full.toFixed(2) + ', ' + posed + ' uploads): it tests nothing');
+  if (off === null || !(off <= GONE)) fails.push('goes: the bloom is ' + (off === null ? 'still on ' + (3 * GONE / 1000) + 's' : 'on for ' + (off / 1000).toFixed(2) + 's') + ' after the pointer left it (limit ' + GONE + 'ms)');
+  if (rest === null || !(rest <= GONE)) fails.push('goes: the trees are ' + (rest === null ? 'still turning ' + (3 * GONE / 1000) + 's' : 'turning for ' + (rest / 1000).toFixed(2) + 's') + ' after the pointer left (limit ' + GONE + 'ms)');
+  if (!(last <= GONE)) fails.push('goes: the strokes of the trees are still uploaded ' + (last / 1000).toFixed(2) + 's after the pointer left (limit ' + GONE + 'ms)');
+  notes.push('a bloom left behind is off in ' + (off === null ? '-' : (off / 1000).toFixed(2)) + 's, the trees at rest and uploaded no more in ' + (rest === null ? '-' : (rest / 1000).toFixed(2)) + 's');
+}
 if (fails.length) {
   console.log('check-bloom: FAIL - ' + fails[0] + (fails.length > 1 ? ' (+' + (fails.length - 1) + ' more)' : ''));
   for (const f of fails.slice(1)) console.log('  ' + f);
   for (const n of notes) console.log('  ' + n);
   process.exit(1);
 }
-console.log('check-bloom: OK - at 165Hz with a 125Hz mouse: ' + notes.join('; ') + ' (limits: 90% in ' + COME + 'ms, sweeps ' + PASS + ', ' + SPEED + 'px/s, ' + CHANGE + 'px/frame^2, all x S)');
+console.log('check-bloom: OK - at 165Hz with a 125Hz mouse: ' + notes.join('; ') + ' (limits: 90% in ' + COME + 'ms, sweeps ' + PASS + ', ' + SPEED + 'px/s, ' + CHANGE + 'px/frame^2, all x S; gone in ' + GONE + 'ms)');

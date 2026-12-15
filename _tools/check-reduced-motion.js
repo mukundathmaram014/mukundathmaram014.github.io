@@ -52,7 +52,7 @@ async function run(site, reduce) {
   const open = async file => {
     const s = await site.open(file, { width: 1440, height: 900 });
     await s.page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }]);
-    await s.page.reload({ waitUntil: 'load' });
+    await s.reload();
     await A.pause(s);
     await s.page.mouse.move(1, 1);
     await A.settle(s.page);

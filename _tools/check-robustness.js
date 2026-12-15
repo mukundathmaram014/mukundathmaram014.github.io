@@ -84,6 +84,25 @@
       (data-bg="static", no frames asked for), and back after all, the
       animation again (data-bg gone, whole frames); back but impossible to
       rebuild (no program links), the still picture at once.
+   7. The start. A renderer built before its factory returns (every page
+      above: the harness's WebGL has no parallel compile unless asked) has
+      begun at load: one frame asked for, and the canvas, clear until then,
+      revealed by that frame once it is drawn - not by one that throws
+      (a WebGL canvas with nothing drawn on it is opaque black). One whose
+      programs are built aside (opts.parallel: each done 300ms after its
+      link) holds nothing up and begins only when they are: until then no
+      question is asked of a program still building (each would hold a real
+      page: sim.gl.held), no frame is asked for or drawn, the canvas stays
+      clear and the scene clock at 0, whatever happens meanwhile (a resize,
+      the pointer, the motion toggled, the tab hidden and back); then the
+      first frame is a whole one, at the size the window has come to, one
+      ordinary step of the clock. Loaded paused, it paints its one still
+      frame then, and asks for no other. A program that does not link: the
+      still picture, one warning, nothing drawn. A context lost while the
+      programs were building: given back, it begins; not given back, the
+      still picture after main.js's LOST_MS. And a driver that never says
+      its programs are done: asked the waiting way after POLL_MAX looks,
+      it begins all the same.
    Exit 1 on any failure. */
 const H = require('./harness');
 const Twin = require('./scenery-twin');
@@ -613,6 +632,93 @@ section('lost', () => {
   sim2.frames(5, DT);
   if (sim2.pendingRaf()) fail('restored but impossible to rebuild: the page still asks for frames');
   notes.push('a lost context: nothing drawn while gone, the still picture after main.js\'s grace, the animation again when back, the still picture at once when it cannot be rebuilt');
+});
+
+/* ---- 7. the start ----------------------------------------------------------- */
+section('start', () => {
+  const WAIT = 300;
+  const revealed = sim => sim.canvas.style.opacity === '1';
+  /* nothing of the loop yet: clear, no frame asked for or drawn, the clock at 0 */
+  const quiet = sim => !revealed(sim) && !sim.rafRequests && !sim.gl.draws && sim.window.Bg.simNow === 0 && !sim.html.dataset.bg;
+  const state = sim => 'canvas opacity ' + JSON.stringify(sim.canvas.style.opacity || '') + ', ' + sim.rafRequests + ' frames asked for, ' + sim.gl.draws
+                       + ' draws, scene time ' + sim.window.Bg.simNow + ', data-bg ' + sim.html.dataset.bg;
+  /* built before the factory returns */
+  {
+    const sim = page();
+    if (revealed(sim) || sim.pendingRaf() !== 1) fail('start, built at load: not one frame asked for and the canvas clear, at load (' + state(sim) + ')');
+    sim.window.__boom = 'start';
+    sim.frame(DT);
+    if (revealed(sim)) fail('start, built at load: the canvas revealed by a first frame that threw, with nothing drawn on it');
+    if (!drawn(frameOf(sim)) || !revealed(sim)) fail('start, built at load: the canvas not revealed by the first frame drawn (' + state(sim) + ')');
+  }
+  /* built aside */
+  {
+    const sim = page({ parallel: WAIT });
+    if (!quiet(sim)) fail('start, built aside: begun at load, its programs not built (' + state(sim) + ')');
+    sim.resize(1280, 800);
+    sim.move(300, 600);
+    sim.motion(true); sim.motion(false);
+    sim.setHidden(true); sim.setHidden(false);
+    const n = Math.floor((WAIT - 20) / DT);
+    sim.frames(n, DT);
+    if (!quiet(sim)) fail('start, built aside: begun ' + (n * DT).toFixed(0) + 'ms in, its programs still building (' + state(sim) + ')');
+    if (sim.gl.held) fail('start, built aside: ' + sim.gl.held + ' questions asked of programs still building (each holds a real page until they are built)');
+    let f = null;
+    for (let i = 0; i < 4 && !(f && drawn(f)); i++) f = frameOf(sim);
+    if (!revealed(sim) || !drawn(f)) fail('start, built aside: not begun ' + (sim.now - 1000).toFixed(0) + 'ms in, its programs built at ' + WAIT + ' (' + state(sim) + ')');
+    else {
+      if (sim.canvas.width !== Math.round(1280 * DPR)) fail('start, built aside: its first frame is drawn ' + sim.canvas.width + 'px wide, not at the size the window had come to (' + Math.round(1280 * DPR) + ')');
+      if (sim.window.Bg.simNow !== DT) fail('start, built aside: the scene clock is at ' + sim.window.Bg.simNow + ' after its first frame (one ordinary step: ' + DT + ')');
+      const whole = shape(frameOf(sim));
+      let same = 0;
+      for (let i = 0; i < 20; i++) if (shape(frameOf(sim)) === whole) same++;
+      if (same < 20 || sim.pendingRaf() !== 1) fail('start, built aside: after it began, ' + same + '/20 whole frames and ' + sim.pendingRaf() + ' frames asked for');
+    }
+    if (sim.gl.held) fail('start, built aside: ' + sim.gl.held + ' questions asked of programs still building, by its first frames');
+  }
+  /* loaded paused: its one still frame, once it is built */
+  {
+    const sim = page({ parallel: WAIT, motion: 'paused' });
+    let stills = 0, before = 0;
+    for (let i = 0; i < 40; i++) { const d = drawn(frameOf(sim)); if (d) stills++; if (d && sim.now - 1000 < WAIT) before++; }
+    if (!revealed(sim) || stills !== 1 || before || sim.pendingRaf()) fail('start, paused: ' + stills + ' still frames (' + before + ' before it was built), ' + sim.pendingRaf() + ' frames asked for after (' + state(sim) + ')');
+  }
+  /* a program that does not link */
+  {
+    const sim = page({ parallel: WAIT, badProgram: 4 }), warns = [];
+    sim.window.console.warn = (...a) => warns.push(a.map(String).join(' '));
+    sim.frames(40, DT);
+    if (sim.html.dataset.bg !== 'static' || revealed(sim) || sim.gl.draws || sim.pendingRaf() || warns.length !== 1) {
+      fail('start, a program that does not link: not the still picture alone (' + state(sim) + ', ' + warns.length + ' warnings)');
+    }
+  }
+  /* the context lost while the programs were building */
+  {
+    const sim = page({ parallel: WAIT });
+    sim.frames(5, DT);
+    sim.loseContext();
+    sim.frames(5, DT);
+    if (!quiet(sim)) fail('start, lost while building: begun without a context (' + state(sim) + ')');
+    sim.restoreContext();
+    let f = null;
+    for (let i = 0; i < 4 && !(f && drawn(f)); i++) f = frameOf(sim);
+    if (!revealed(sim) || !drawn(f) || sim.html.dataset.bg) fail('start, lost while building and given back: not begun (' + state(sim) + ')');
+    const sim2 = page({ parallel: WAIT });
+    sim2.frames(5, DT);
+    sim2.loseContext();
+    for (let i = 0; i < 250 && !sim2.html.dataset.bg; i++) sim2.frame(DT);
+    if (sim2.html.dataset.bg !== 'static' || revealed(sim2) || sim2.gl.draws || sim2.pendingRaf()) fail('start, lost while building, for good: not the still picture alone (' + state(sim2) + ')');
+  }
+  /* a driver that never says its programs are done */
+  {
+    const sim = page({ parallel: 1e12 });
+    const { POLL_MS, POLL_MAX } = H.rendererNumbers(['POLL_MS', 'POLL_MAX']), most = Math.ceil(POLL_MAX * Math.max(POLL_MS, DT) / DT) + 10;
+    let n = 0;
+    while (n < most && !revealed(sim)) { sim.frame(DT); n++; }
+    if (!revealed(sim) || !sim.gl.draws) fail('start, a driver that never says its programs are done: not begun after ' + n + ' frames, ' + (n * DT / 1000).toFixed(1) + 's (' + state(sim) + ')');
+    else if (n * DT < 0.5 * POLL_MAX * POLL_MS) fail('start, a driver that never says its programs are done: asked the waiting way after only ' + (n * DT / 1000).toFixed(1) + 's');
+  }
+  notes.push('a renderer built aside begins only once it is built (nothing asked of it, drawn or stepped before; then whole frames at the window\'s size), paused paints its one still frame then, a program that does not link or a context lost for good meanwhile gets the still picture, and a driver that never says it is done is asked after all');
 });
 
 if (fails.length) {

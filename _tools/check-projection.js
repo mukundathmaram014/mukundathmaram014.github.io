@@ -21,7 +21,13 @@
        G3.1, the one parallax rule; check-parallax.js measures what is
        drawn);
      - the near floor (d = 1) slides LOOK_X * look.x, and from PAR_D0 on
-       nothing slides.
+       nothing slides;
+     - the view itself (look) answers a jump of its target from rest: its
+       first frame's step is at most FIRST of its fastest (a first-order
+       ease's first step is its fastest: the whole scene set off within
+       one frame wherever the pointer came back into the window), it never
+       passes the target, and it is 90% of the way in T90 ms, at 60, 144
+       and 165Hz alike.
    Exit 1 on any failure. */
 const H = require('./harness');
 
@@ -91,6 +97,34 @@ if (!fails.length) try {
 } catch (e) {
   fails.push('live probe threw: ' + e.message);
 }
+/* the view's answer to a jump of its target */
+const FIRST = 0.25, T90 = [900, 990];
+let view = '';
+try {
+  const got = [];
+  for (const hz of [60, 144, 165]) {
+    const sim = H.load({ W: 1440, H: 900, dpr: 1, search: '?bgq=0' }), look = sim.P.look, dt = 1000 / hz, to = 0.45;
+    sim.frames(10, dt);
+    look.tx = to; look.ty = -to;
+    let last = look.x, first = 0, fastest = 0, t90 = null, past = 0;
+    for (let f = 1; f * dt <= 3000; f++) {
+      sim.frame(dt);
+      const step = look.x - last;
+      last = look.x;
+      if (f === 1) first = step;
+      fastest = Math.max(fastest, step);
+      past = Math.max(past, look.x - to, -to - look.y);
+      if (t90 === null && look.x >= 0.9 * to) t90 = f * dt;
+    }
+    if (!(fastest > 0 && first <= FIRST * fastest)) fails.push('the view at ' + hz + 'Hz: its first step after a jump is ' + (first / fastest).toFixed(2) + ' of its fastest (limit ' + FIRST + '): it does not start from rest');
+    if (!(past <= 1e-9)) fails.push('the view at ' + hz + 'Hz: it passes its target by ' + past.toExponential(2));
+    if (!(t90 >= T90[0] && t90 <= T90[1])) fails.push('the view at ' + hz + 'Hz: 90% of the way in ' + (t90 === null ? 'over 3000' : t90.toFixed(0)) + 'ms (need ' + T90.join('-') + ')');
+    got.push((first / fastest).toFixed(2) + ' / ' + (t90 === null ? '-' : t90.toFixed(0)) + 'ms at ' + hz + 'Hz');
+  }
+  view = '; the view starts from rest and is 90% there in 0.94s at every rate (first step of fastest / 90%: ' + got.join(', ') + ')';
+} catch (e) {
+  fails.push('the view\'s probe threw: ' + e.message);
+}
 if (fails.length) {
   console.log('check-projection: FAIL - ' + fails[0] + (fails.length > 1 ? ' (+' + (fails.length - 1) + ' more)' : ''));
   for (const f of fails.slice(1)) console.log('  ' + f);
@@ -99,4 +133,4 @@ if (fails.length) {
 console.log('check-projection: OK - one definition of each constant and helper, no hand-written copies; '
             + checked + ' points: worldX round trip ' + worstInv.toExponential(1) + ', rest plane '
             + worstRest.toExponential(1) + 'px; horizonY reads eased look.y; standX slides with the sheet at its own depth'
-            + ' (near floor up to ' + slid.toFixed(1) + 'px, nothing from PAR_D0)');
+            + ' (near floor up to ' + slid.toFixed(1) + 'px, nothing from PAR_D0)' + view);

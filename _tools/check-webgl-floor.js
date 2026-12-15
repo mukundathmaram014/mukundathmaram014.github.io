@@ -541,7 +541,7 @@ async function main() {
         let fresh = true;
         for (const [name, set] of pg.states) {
           const label = size + ' ' + name;
-          if (!fresh) await s.page.reload({ waitUntil: 'load' }), await s.frames(3), await K.hideCard(s);
+          if (!fresh) await s.reload(), await s.frames(3), await K.hideCard(s);
           fresh = false;
           await s.evaluate(set);
           /* the page's own still frame of this state: a resize repaints it */
