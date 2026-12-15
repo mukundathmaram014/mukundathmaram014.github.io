@@ -12,7 +12,11 @@
        (F38);
      the template runs the site's own assets/js/site.js and declares no copy
        of what site.js or site.css hold (the dice, the category dots), and
-       its masthead is index.html's (F53).
+       its masthead is index.html's (F53);
+     every <use href="#..."> points at an id its page has (a mark whose
+       drawing is not there shows nothing, and nothing says so), and every
+       organisation's mark on a paper (<svg class="org">: AMD's) is an
+       image with a name, role="img" and an aria-label.
    In headless Chrome:
      the favicon (one icon, the same on both pages) shows on light and dark
        tab strips whichever colour scheme the browser is in: at least 8% of
@@ -20,7 +24,17 @@
        alone: 1.03:1 on Chrome's dark strip; F39);
      on the template the category dot sits the meta row's own gap from the
        date (it was 21px against a 10px gap), and the dice roll and are
-       announced, i.e. site.js runs there.
+       announced, i.e. site.js runs there;
+     each mark on the papers is drawn and can be made out: at least 15% of
+       its box has 3:1 against the card (1.4.11). The box is the mark's
+       frame and the mark about a quarter of it: in --ink 25% reads 3:1,
+       and of a mark not drawn, or in --faint, none (the frame's hairline
+       is 1.45:1 on the card, and says nothing by itself);
+     and no edge of a mark's drawing lies on the box that clips it: the
+       drawing keeps 1px of room inside its svg's content box on every
+       side. The clip is snapped to whole device pixels and the drawing
+       is not, so a drawing that reaches its box loses an edge: drawn to
+       its own bounds, AMD's mark lost the point of its A's foot.
    The browser half SKIPs when puppeteer-core or Chrome is missing.
    Exit 1 on failure. */
 const fs = require('fs');
@@ -83,9 +97,23 @@ if (!/<article>[\s\S]*<h1 class="post-h">/.test(tpl.replace(/<!--[\s\S]*?-->/g, 
   if (brand(tpl) !== brand(index)) fail('the template\'s masthead (' + JSON.stringify(brand(tpl).slice(0, 60)) + ') differs from index.html\'s (' + JSON.stringify(brand(index).slice(0, 60)) + ')');
 }
 
-/* ---- the browser half: favicon, the template ---- */
+/* ---- the marks ---- */
+let marks = 0;
+for (const [p, h] of [['index.html', index], ['blog/post-template.html', tpl]]) {
+  const body = h.slice(h.indexOf('<body')).replace(/<!--[\s\S]*?-->/g, '');
+  const ids = new Set(Array.from(body.matchAll(/\sid\s*=\s*"([^"]+)"/g), m => m[1]));
+  for (const m of body.matchAll(/<use\b[^>]*?\shref\s*=\s*"([^"]*)"/g)) {
+    if (m[1][0] !== '#' || !ids.has(m[1].slice(1))) fail(p + ': <use href="' + m[1] + '"> points at no id on the page, and draws nothing');
+  }
+  for (const m of body.matchAll(/<svg\b[^>]*\sclass\s*=\s*"(?:[^"]*\s)?org(?:\s[^"]*)?"[^>]*>/g)) {
+    marks++;
+    if (!/\srole\s*=\s*"img"/.test(m[0]) || !/\saria-label\s*=\s*"[^"]+"/.test(m[0])) fail(p + ': an organisation\'s mark is not an image with a name (role="img" and an aria-label): ' + m[0]);
+  }
+}
+
+/* ---- the browser half: favicon, the marks, the template ---- */
 const STRIPS = { light: ['#FFFFFF', '#DEE1E6'], dark: ['#202124', '#35363A'] };
-const SIZES = [16, 32], ICON_SHARE = 0.08;
+const SIZES = [16, 32], ICON_SHARE = 0.08, MARK_SHARE = 0.15, MARK_ROOM = 1;
 async function browserHalf() {
   const why = B.unavailable();
   if (why) return 'browser half skipped (' + why + ')';
@@ -131,6 +159,40 @@ async function browserHalf() {
         } finally { await s.close(); }
       }
     }
+    /* the papers' marks: each drawn, at 3:1 on the card */
+    {
+      const s = await b.open(site.url + 'index.html#research', { width: 1440, height: 900, dpr: 2 });
+      try {
+        const card = A.parse(await s.evaluate(() => getComputedStyle(document.querySelector('.shell')).backgroundColor));
+        const n = await s.evaluate(() => document.querySelectorAll('#panel-research svg.org').length);
+        facts.marks = { n, low: 1, room: Infinity };
+        for (let i = 0; i < n; i++) {
+          const box = await s.evaluate(k => {
+            const o = document.querySelectorAll('#panel-research svg.org')[k];
+            o.scrollIntoView({ block: 'center' });
+            const r = o.getBoundingClientRect(), use = o.querySelector('use'), u = use ? use.getBoundingClientRect() : null, cs = getComputedStyle(o), px = v => parseFloat(v) || 0;
+            /* the box that clips the drawing: the svg's content box (a clip taken off counts as all the room there is) */
+            const l = r.left + px(cs.borderLeftWidth) + px(cs.paddingLeft), t = r.top + px(cs.borderTopWidth) + px(cs.paddingTop),
+                  rt = r.right - px(cs.borderRightWidth) - px(cs.paddingRight), bt = r.bottom - px(cs.borderBottomWidth) - px(cs.paddingBottom);
+            return { x: r.left, y: r.top, width: r.width, height: r.height,
+                     room: !u || !(u.width > 0 && u.height > 0) ? null : cs.overflow === 'visible' ? 99 : Math.min(u.left - l, u.top - t, rt - u.right, bt - u.bottom) };
+          }, i);
+          const label = 'the mark on paper ' + (i + 1);
+          if (!(box.width >= 1 && box.height >= 1)) { fail(label + ' takes no room (' + box.width + ' by ' + box.height + 'px)'); continue; }
+          if (box.room !== null) {
+            facts.marks.room = Math.min(facts.marks.room, box.room);
+            if (box.room < MARK_ROOM) fail(label + ' is drawn ' + box.room.toFixed(2) + 'px from the box that clips it (needs ' + MARK_ROOM + 'px of room on every side): the clip is snapped to device pixels and the drawing is not, so an edge of the mark is cut');
+          }
+          const img = B.decodePNG(await s.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } }));
+          let hit = 0;
+          for (let o = 0; o < img.data.length; o += 4) if (A.ratio([img.data[o], img.data[o + 1], img.data[o + 2]], card) >= 3) hit++;
+          const share = hit / (img.data.length / 4);
+          facts.marks.low = Math.min(facts.marks.low, share);
+          if (share < MARK_SHARE) fail(label + ' cannot be made out: ' + (100 * share).toFixed(1) + '% of its box has 3:1 on the card (needs ' + 100 * MARK_SHARE + '%): not drawn, or too pale');
+        }
+        for (const e of s.errors) fail('index.html#research: ' + e.type + ': ' + e.text);
+      } finally { await s.close(); }
+    }
     /* the template: the dot's gap, and site.js at work */
     const s = await b.open(site.url + 'blog/post-template.html', { width: 1200, height: 900 });
     try {
@@ -155,7 +217,8 @@ async function browserHalf() {
     await site.close();
   }
   return 'favicon on light and dark strips in both colour schemes, 16 and 32px: lowest ' + (100 * lowest).toFixed(1) + '% of it at 3:1 (' + where + '; needs ' + 100 * ICON_SHARE
-         + '%); template: dot ' + (facts.gap ? facts.gap.dist.toFixed(1) + 'px from the date, gap ' + facts.gap.gap + 'px' : '?') + ', dice "' + facts.said + '"';
+         + '%); ' + (facts.marks && facts.marks.n ? 'the papers\' ' + facts.marks.n + ' marks drawn, ' + (100 * facts.marks.low).toFixed(1) + '%+ of each box at 3:1 on the card (needs ' + 100 * MARK_SHARE + '%), each ' + (isFinite(facts.marks.room) ? facts.marks.room.toFixed(2) + 'px or more' : 'well') + ' inside the box that clips it (needs ' + MARK_ROOM + 'px)' : 'no marks on the papers')
+         + '; template: dot ' + (facts.gap ? facts.gap.dist.toFixed(1) + 'px from the date, gap ' + facts.gap.gap + 'px' : '?') + ', dice "' + facts.said + '"';
 }
 
 (async () => {
@@ -168,5 +231,5 @@ async function browserHalf() {
     process.exit(1);
   }
   const d = metas(index).description || '';
-  console.log('check-pages: OK - description (' + d.length + ' chars) and og:/twitter: tags on index.html, placeholders and og:type article on the template; one h1 each; the template runs site.js with no copy of its code or of the .cat rules, masthead as index.html; ' + browser);
+  console.log('check-pages: OK - description (' + d.length + ' chars) and og:/twitter: tags on index.html, placeholders and og:type article on the template; one h1 each; the template runs site.js with no copy of its code or of the .cat rules, masthead as index.html; every <use> has its drawing on the page and the ' + marks + ' marks are named images; ' + browser);
 })();

@@ -17,7 +17,13 @@
        no other: a bar this test could not see would fail here, and so
        would a post's aria-current="true" not styled as index.html's
        selected tab (check-contrast passes it either way: unstyled, it is
-       --mist, 4.64:1).
+       --mist, 4.64:1);
+     and the marks on the papers (AMD's) are filled with the theme's text
+       colour, the venue's beside them, and framed in it. A mark has the
+       row's colour by inheritance, which forced colours replace; a colour
+       set on the mark itself they would keep (--ink: 1.26:1 on a black
+       Canvas), as they keep its frame's hairline (1.79:1 on a white one),
+       so the page gives the frame the mark's colour there.
 
    At dpr 2 the two device rows at the bar's centre are sampled: a box edge
    on a fractional CSS px is snapped to a device pixel, which can move the
@@ -60,7 +66,7 @@ async function main() {
   if (why) { console.log('check-forced-colors: SKIP - ' + why); return; }
   const site = await A.pages();
   const fails = [], seen = [], control = [];
-  let lowOn = 1, highOff = 0, lowContrast = Infinity;
+  let lowOn = 1, highOff = 0, lowContrast = Infinity, marks = 0;
   const judge = (label, list) => {
     if (list.filter(t => t.marked).length !== 1) fails.push(label + ': ' + list.filter(t => t.marked).length + ' tabs marked selected/current (expected 1)');
     for (const t of list) {
@@ -95,6 +101,16 @@ async function main() {
           }), '#' + n);
           await A.settle(s.page);
           judge(scheme + ' index #' + n, await bars(s));
+          if (n === 'research') {
+            const m = await s.evaluate(() => {
+              const venue = document.querySelector('.pub .venue');
+              return { text: venue ? getComputedStyle(venue).color : '', fills: Array.from(document.querySelectorAll('.pub svg.org'), o => getComputedStyle(o).fill),
+                       frames: Array.from(document.querySelectorAll('.pub svg.org'), o => getComputedStyle(o).borderTopColor) };
+            });
+            marks = m.fills.length;
+            for (const f of m.fills) if (f !== m.text) fails.push(scheme + ' palette: a paper\'s mark is filled ' + f + ', not the theme\'s text colour (' + m.text + ', the venue\'s beside it)');
+            for (const f of m.frames) if (f !== m.text) fails.push(scheme + ' palette: a paper\'s mark is framed in ' + f + ', not the theme\'s text colour (' + m.text + ')');
+          }
         }
       } finally { await s.close(); }
       s = await site.open('blog/post-template.html', { width: 1200, height: 800, dpr: DPR });
@@ -125,6 +141,6 @@ async function main() {
   }
   console.log('check-forced-colors: OK - forced colours, light and dark palettes, ' + seen.length + ' states (index.html with each tab selected, the template): the selected tab\'s bar is drawn ('
               + Math.round(100 * lowOn) + '%+ of its pixels, ' + A.fmt(lowContrast) + '+ on Canvas) and no other tab shows one (at most ' + Math.round(100 * highOff) + '%); control, normal colours: the bar under '
-              + control.join(', ') + ' and no other');
+              + control.join(', ') + ' and no other; the papers\' ' + marks + ' marks are filled with the theme\'s text colour, and framed in it');
 }
 main().catch(e => { console.log('check-forced-colors: FAIL - ' + ((e && e.stack) || e)); process.exit(1); });

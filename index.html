@@ -29,7 +29,7 @@
   }
 </script>
 <link rel="stylesheet" href="assets/css/fonts.css?v=bc6ac8645f">
-<link rel="stylesheet" href="assets/css/site.css?v=98de881d28">
+<link rel="stylesheet" href="assets/css/site.css?v=fa61790a01">
 <style>
   /* The background's canvas. It starts clear, the page grey showing, and
      fades in with the first frame assets/js/bg/main.js draws on it (its
@@ -128,7 +128,12 @@
        goes from paper to paper), then the authors (your name the <strong>)
        with the venue and year on the right. A link row can follow once
        there is something to point at:
-         <div class="links"><a class="btn" href="...">pdf</a></div> -->
+         <div class="links"><a class="btn" href="...">pdf</a></div>
+       A paper written at AMD ends its link row with AMD's mark (its
+       square logo: the arrow, and under it the letters), which is drawn
+       once, just below, and shown by each:
+         <svg class="org" role="img" aria-label="AMD" focusable="false"><use href="#amd"/></svg> -->
+  <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"><symbol id="amd" viewBox="-88.8 -53 758.4 758.4"><path transform="translate(-1210.52 0) scale(2.122)" d="M662.769 51.981L610.797 0H800v189.21l-51.972-51.975V51.981zM662.708 62.397L609.2 115.903v74.899h74.889l53.505-53.506h-74.886z"/><path transform="translate(0 474.3)" d="M187.888 178.122H143.52l-13.573-32.738H56.003l-12.366 32.738H0L66.667 12.776h47.761zM91.155 52.286L66.912 116.53h50.913zM349.056 12.776h35.88v165.346h-41.219V74.842l-44.608 51.877h-6.301l-44.605-51.877V178.12h-41.219V12.776h35.88l53.092 61.336zM489.375 12.776c60.364 0 91.391 37.573 91.391 82.909 0 47.517-30.058 82.437-96 82.437h-68.369V12.776zM457.613 147.817h26.906c41.457 0 53.823-28.129 53.823-52.377 0-28.368-15.276-52.363-54.308-52.363h-26.422v104.74z"/></symbol></svg>
   <div class="pub">
     <h3 class="ptitle">TempQuant: Learning Adaptive Temperatures for Quantized Language Models</h3>
     <template class="gist">
@@ -260,7 +265,7 @@
       <p>Learning temperature and top-p per token to recover quantization damage.</p>
     </template>
     <div class="pub__meta"><span class="authors"><strong>Mukund Athmaram</strong>, Liang Ma, Manoj Rao</span><span class="venue">Under review, 2026</span></div>
-    <div class="links"><a class="btn" href="https://arxiv.org/abs/2611.22128">arxiv</a></div>
+    <div class="links"><a class="btn" href="https://arxiv.org/abs/2611.22128">arxiv</a> <svg class="org" role="img" aria-label="AMD" focusable="false"><use href="#amd"/></svg></div>
   </div>
   <div class="pub">
     <h3 class="ptitle">The Price of Precision: A Calibrated Cost Model for Mixed-Precision LLM Serving</h3>
@@ -308,6 +313,7 @@
     <div class="links"><!-- its AXIOM page: https://openreview.net/forum?id=xNU0sGOVhA -->
       <a class="btn" href="https://arxiv.org/abs/2610.15629">arxiv</a>
       <a class="btn" href="https://openreview.net/forum?id=4VoMlQdwvT">openreview</a>
+      <svg class="org" role="img" aria-label="AMD" focusable="false"><use href="#amd"/></svg>
     </div>
   </div>
   <div class="pub">
@@ -344,7 +350,7 @@
     </template>
     <div class="pub__meta"><span class="authors"><strong>Mukund Athmaram</strong>, Manoj Rao, Liang Ma</span><span class="venue">NeurIPS InterpScience workshop, 2026</span></div>
     <!-- not public yet: https://openreview.net/forum?id=mcR9et16wu -->
-    <div class="links"><a class="btn" href="https://arxiv.org/abs/2611.22120">arxiv</a></div>
+    <div class="links"><a class="btn" href="https://arxiv.org/abs/2611.22120">arxiv</a> <svg class="org" role="img" aria-label="AMD" focusable="false"><use href="#amd"/></svg></div>
   </div>
   <div class="pub">
     <h3 class="ptitle">Context-Aware Precision Scheduling for Small Language Models</h3>
@@ -389,7 +395,7 @@
       <p>As an agent's context grows, precision steps down on a schedule.</p>
     </template>
     <div class="pub__meta"><span class="authors"><strong>Mukund Athmaram</strong>, Manoj Rao, Liang Ma</span><span class="venue">NeurIPS SLM-Agents workshop, 2026</span></div>
-    <div class="links"><a class="btn" href="https://arxiv.org/abs/2610.15640">arxiv</a> <a class="btn" href="https://openreview.net/forum?id=XuS9AhA2zC">openreview</a></div>
+    <div class="links"><a class="btn" href="https://arxiv.org/abs/2610.15640">arxiv</a> <a class="btn" href="https://openreview.net/forum?id=XuS9AhA2zC">openreview</a> <svg class="org" role="img" aria-label="AMD" focusable="false"><use href="#amd"/></svg></div>
   </div>
 </section>
 <section class="panel" id="panel-writing">
