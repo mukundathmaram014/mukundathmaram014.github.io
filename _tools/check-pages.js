@@ -174,7 +174,8 @@ async function browserHalf() {
             /* the box that clips the drawing: the svg's content box (a clip taken off counts as all the room there is) */
             const l = r.left + px(cs.borderLeftWidth) + px(cs.paddingLeft), t = r.top + px(cs.borderTopWidth) + px(cs.paddingTop),
                   rt = r.right - px(cs.borderRightWidth) - px(cs.paddingRight), bt = r.bottom - px(cs.borderBottomWidth) - px(cs.paddingBottom);
-            return { x: r.left, y: r.top, width: r.width, height: r.height,
+            /* x and y in the page, not the window: a screenshot's clip is placed in the page, and the tab can scroll */
+            return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height,
                      room: !u || !(u.width > 0 && u.height > 0) ? null : cs.overflow === 'visible' ? 99 : Math.min(u.left - l, u.top - t, rt - u.right, bt - u.bottom) };
           }, i);
           const label = 'the mark on paper ' + (i + 1);

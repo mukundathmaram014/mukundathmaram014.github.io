@@ -445,13 +445,14 @@ html:not(.js-tabs) .panel + .panel { margin-top: 56px; }
 }
 .pub .authors strong { color: var(--accent); font-weight: 600; }
 /* venue and year, as the resume sets them: plain, on the right (under the
-   authors, where the column is too narrow for both) */
+   authors, where the column is too narrow for both; on a phone a long one
+   takes a second line, still set to the right) */
 .pub .venue {
   margin-left: auto;
   font-size: 15px;
   line-height: 1.55;
   color: var(--mist);
-  white-space: nowrap;
+  text-align: right;
 }
 
 /* the row of pill links under each entry */
