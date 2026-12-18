@@ -19,11 +19,9 @@
        selected tab (check-contrast passes it either way: unstyled, it is
        --mist, 4.64:1);
      and the marks on the papers (AMD's) are filled with the theme's text
-       colour, the venue's beside them, and framed in it. A mark has the
-       row's colour by inheritance, which forced colours replace; a colour
-       set on the mark itself they would keep (--ink: 1.26:1 on a black
-       Canvas), as they keep its frame's hairline (1.79:1 on a white one),
-       so the page gives the frame the mark's colour there.
+       colour, the venue's beside them. A mark has the row's colour by
+       inheritance, which forced colours replace; a colour set on the
+       mark itself they would keep (--ink: 1.26:1 on a black Canvas).
 
    At dpr 2 the two device rows at the bar's centre are sampled: a box edge
    on a fractional CSS px is snapped to a device pixel, which can move the
@@ -104,12 +102,10 @@ async function main() {
           if (n === 'research') {
             const m = await s.evaluate(() => {
               const venue = document.querySelector('.pub .venue');
-              return { text: venue ? getComputedStyle(venue).color : '', fills: Array.from(document.querySelectorAll('.pub svg.org'), o => getComputedStyle(o).fill),
-                       frames: Array.from(document.querySelectorAll('.pub svg.org'), o => getComputedStyle(o).borderTopColor) };
+              return { text: venue ? getComputedStyle(venue).color : '', fills: Array.from(document.querySelectorAll('.pub svg.org'), o => getComputedStyle(o).fill) };
             });
             marks = m.fills.length;
             for (const f of m.fills) if (f !== m.text) fails.push(scheme + ' palette: a paper\'s mark is filled ' + f + ', not the theme\'s text colour (' + m.text + ', the venue\'s beside it)');
-            for (const f of m.frames) if (f !== m.text) fails.push(scheme + ' palette: a paper\'s mark is framed in ' + f + ', not the theme\'s text colour (' + m.text + ')');
           }
         }
       } finally { await s.close(); }
@@ -141,6 +137,6 @@ async function main() {
   }
   console.log('check-forced-colors: OK - forced colours, light and dark palettes, ' + seen.length + ' states (index.html with each tab selected, the template): the selected tab\'s bar is drawn ('
               + Math.round(100 * lowOn) + '%+ of its pixels, ' + A.fmt(lowContrast) + '+ on Canvas) and no other tab shows one (at most ' + Math.round(100 * highOff) + '%); control, normal colours: the bar under '
-              + control.join(', ') + ' and no other; the papers\' ' + marks + ' marks are filled with the theme\'s text colour, and framed in it');
+              + control.join(', ') + ' and no other; the papers\' ' + marks + ' marks are filled with the theme\'s text colour');
 }
 main().catch(e => { console.log('check-forced-colors: FAIL - ' + ((e && e.stack) || e)); process.exit(1); });

@@ -499,25 +499,21 @@ a.btn:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 3px; }
    its link row, under the venue (AMD's; index.html draws it once, at the
    head of the research panel, and each paper shows it with a <use>). It is
    AMD's square logo, the arrow over the letters, in the page's own terms:
-   the titles' --ink for its black, and for its tile a frame the pills'
-   height, hairline and corners. The frame has no fill, because on this page
-   a filled pill is a link and the mark is not one (the pending slot's
-   rule). It has no padding either: the drawing's own box (the symbol's
-   viewBox) is AMD's tile less the hairline, so the mark has the margins it
-   has on that tile, a tenth of the side above and below and a seventh at
-   the sides, and no edge of it lies on the box that clips it. Drawn to its
-   own bounds it lost the point of the A's foot: the clip is snapped to
-   whole device pixels and the drawing is not. The mark's colour is the
-   row's, and it has it by inheritance, not as a colour of its own, so that
-   forced colours hand it the theme's text colour with the words around it;
-   there the frame takes that colour too, the page's hairline being no
-   colour of the theme's. On a row too full for it, it wraps under the
+   the titles' --ink for its black, and no tile: it had a hairline frame
+   shaped like the pills, and read as a third button that did nothing. Its
+   box has no padding: the drawing's own box (the symbol's viewBox) keeps
+   margins round the mark, so no edge of it lies on the box that clips it.
+   Drawn to its own bounds it lost the point of the A's foot: the clip is
+   snapped to whole device pixels and the drawing is not. The negative
+   margins take those margins back out of the layout: the mark is as tall
+   as a pill (the 32px box is 2px proud of the row above and below, all of
+   it empty) and its letters end where the venue's line does. The mark's
+   colour is the row's, and it has it by inheritance, not as a colour of
+   its own, so that forced colours hand it the theme's text colour with
+   the words around it. On a row too full for it, it wraps under the
    pills, still at the right. */
 .pub .links { color: var(--ink); }
-.pub .org { flex: none; align-self: center; box-sizing: border-box; width: 28px; height: 28px; margin-left: auto; border: 1px solid var(--hairline); border-radius: 7px; fill: currentColor; }
-@media (forced-colors: active) {
-  .pub .org { border-color: currentColor; }
-}
+.pub .org { flex: none; align-self: center; box-sizing: border-box; width: 32px; height: 32px; margin: -2px -3.75px -2px auto; fill: currentColor; }
 /* the drawing the marks are shown from takes no room of its own */
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 

@@ -26,10 +26,9 @@
        date (it was 21px against a 10px gap), and the dice roll and are
        announced, i.e. site.js runs there;
      each mark on the papers is drawn and can be made out: at least 15% of
-       its box has 3:1 against the card (1.4.11). The box is the mark's
-       frame and the mark about a quarter of it: in --ink 25% reads 3:1,
-       and of a mark not drawn, or in --faint, none (the frame's hairline
-       is 1.45:1 on the card, and says nothing by itself);
+       its box has 3:1 against the card (1.4.11). The mark is about a
+       quarter of its box: in --ink 25% reads 3:1, and of a mark not
+       drawn, or in --faint, none;
      and no edge of a mark's drawing lies on the box that clips it: the
        drawing keeps 1px of room inside its svg's content box on every
        side. The clip is snapped to whole device pixels and the drawing
